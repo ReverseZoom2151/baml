@@ -2125,9 +2125,6 @@ fn for_each_terminator_operand<'o>(terminator: &'o Terminator, f: &mut impl FnMu
             ..
         }
         | Terminator::Spawn { plan: operand, .. }
-        | Terminator::AwaitAny {
-            futures: operand, ..
-        }
         | Terminator::Throw { value: operand } => f(operand),
         Terminator::Rethrow { value, context } => {
             f(value);
@@ -2365,7 +2362,6 @@ pub(crate) mod tests {
             body_meta: None,
             trace_passthrough: false,
             has_trace_hook: false,
-            loop_form: None,
             inline_scopes: Vec::new(),
         }
     }
@@ -2749,7 +2745,6 @@ pub(crate) mod tests {
             body_meta: None,
             trace_passthrough: false,
             has_trace_hook: false,
-            loop_form: None,
             inline_scopes: Vec::new(),
         }
     }
@@ -3337,7 +3332,6 @@ mod intrinsic_tests {
             callee: InlineCallee::Func(callee_id),
             call_span: None,
             parent: None,
-            native: false,
         });
         if let MirFunctionKind::Bytecode(body) = &mut func.kind {
             body.blocks[0].inline = Some(scope_id);

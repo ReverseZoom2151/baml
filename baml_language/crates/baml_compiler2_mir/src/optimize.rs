@@ -536,8 +536,7 @@ fn rewrite_block_ids_in_terminator(term: &mut Terminator, map: &[Option<BlockId>
         Terminator::Call { target, unwind, .. }
         | Terminator::CallValue { target, unwind, .. }
         | Terminator::VirtualCall { target, unwind, .. }
-        | Terminator::Await { target, unwind, .. }
-        | Terminator::AwaitAny { target, unwind, .. } => {
+        | Terminator::Await { target, unwind, .. } => {
             remap(target);
             if let Some(u) = unwind {
                 remap(u);
@@ -604,8 +603,7 @@ fn rewrite_block_ids_in_terminator_with_map(
         Terminator::Call { target, unwind, .. }
         | Terminator::CallValue { target, unwind, .. }
         | Terminator::VirtualCall { target, unwind, .. }
-        | Terminator::Await { target, unwind, .. }
-        | Terminator::AwaitAny { target, unwind, .. } => {
+        | Terminator::Await { target, unwind, .. } => {
             remap(target);
             if let Some(u) = unwind {
                 remap(u);
@@ -885,14 +883,6 @@ fn collect_place_bound_locals(body: &MirFunctionBody) -> HashSet<Local> {
                     scan_place_read(future, &mut set);
                     scan_place(destination, &mut set);
                 }
-                Terminator::AwaitAny {
-                    futures,
-                    destination,
-                    ..
-                } => {
-                    scan_operand(futures, &mut set);
-                    scan_place(destination, &mut set);
-                }
                 Terminator::Goto { .. } | Terminator::Return | Terminator::Unreachable => {}
             }
         }
@@ -932,8 +922,7 @@ fn count_local_defs(body: &MirFunctionBody) -> Vec<usize> {
                 Terminator::Call { destination, .. }
                 | Terminator::CallValue { destination, .. }
                 | Terminator::VirtualCall { destination, .. }
-                | Terminator::Await { destination, .. }
-                | Terminator::AwaitAny { destination, .. },
+                | Terminator::Await { destination, .. },
             ) => destination.base_local(),
             Some(Terminator::Spawn { future, .. }) => future.base_local(),
             _ => None,
@@ -1160,16 +1149,6 @@ fn count_in_terminator(term: &Terminator, uses: &mut [usize]) {
             // future is a READ — the future handle being consumed
             count_in_place(future, uses);
             // destination is a write
-            count_dest_place(destination, uses);
-        }
-        Terminator::AwaitAny {
-            futures,
-            destination,
-            ..
-        } => {
-            // futures is a READ — the array of handles being consumed
-            count_in_operand(futures, uses);
-            // destination is a write (the winning index)
             count_dest_place(destination, uses);
         }
         Terminator::Throw { value } => {
@@ -1548,12 +1527,6 @@ fn apply_subst_to_terminator(term: &mut Terminator, subst: &HashMap<Local, Opera
         Terminator::Await { future, .. } => {
             apply_subst_to_place_locals(future, subst);
         }
-        // `futures` is the awaited array operand (a read); substitute it like
-        // any other read so a propagated copy isn't left dangling after dead-
-        // code elimination. `destination` (the index write) is left untouched.
-        Terminator::AwaitAny { futures, .. } => {
-            apply_subst_to_operand(futures, subst);
-        }
         Terminator::Goto { .. } | Terminator::Return | Terminator::Unreachable => {}
     }
 }
@@ -1610,7 +1583,6 @@ fn eliminate_dead_locals(body: &mut MirFunctionBody, arity: usize) {
                 | Terminator::CallValue { destination, .. } => destination.base_local(),
                 Terminator::VirtualCall { destination, .. } => destination.base_local(),
                 Terminator::Await { destination, .. } => destination.base_local(),
-                Terminator::AwaitAny { destination, .. } => destination.base_local(),
                 Terminator::Spawn { future, .. } => future.base_local(),
                 Terminator::NarrowBind { destination, .. } => Some(*destination),
                 _ => None,
@@ -1856,14 +1828,6 @@ fn rewrite_locals_in_terminator(term: &mut Terminator, map: &[Option<Local>]) {
             remap_place(future, map);
             remap_place(destination, map);
         }
-        Terminator::AwaitAny {
-            futures,
-            destination,
-            ..
-        } => {
-            remap_operand(futures, map);
-            remap_place(destination, map);
-        }
         Terminator::Throw { value } => {
             remap_operand(value, map);
         }
@@ -2008,14 +1972,6 @@ pub(crate) fn for_each_place_in_terminator(term: &mut Terminator, f: &mut impl F
             ..
         } => {
             f(future);
-            f(destination);
-        }
-        Terminator::AwaitAny {
-            futures,
-            destination,
-            ..
-        } => {
-            operand(futures, f);
             f(destination);
         }
         Terminator::Rethrow { value, context } => {
@@ -2282,14 +2238,6 @@ fn verify_mir<'db>(
                     ..
                 } => {
                     check_place(future, &blk);
-                    check_place(destination, &blk);
-                }
-                Terminator::AwaitAny {
-                    futures,
-                    destination,
-                    ..
-                } => {
-                    check_operand(futures, &blk);
                     check_place(destination, &blk);
                 }
                 Terminator::Throw { value } => {
@@ -2957,12 +2905,6 @@ fn verify_definite_assignment<'db>(
                 target,
                 unwind,
                 ..
-            }
-            | Terminator::AwaitAny {
-                destination,
-                target,
-                unwind,
-                ..
             } => std::iter::once((*target, local_of(destination)))
                 .chain(unwind.map(|block| (block, None)))
                 .collect(),
@@ -3255,14 +3197,6 @@ fn verify_definite_assignment<'db>(
                 ..
             }) => {
                 read_place(&state, future);
-                write_place(&state, destination);
-            }
-            Some(Terminator::AwaitAny {
-                futures,
-                destination,
-                ..
-            }) => {
-                read_operand(&state, futures);
                 write_place(&state, destination);
             }
             Some(Terminator::Throw { value }) => read_operand(&state, value),
