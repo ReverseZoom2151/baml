@@ -190,7 +190,10 @@ pub const MAGIC: &[u8; 8] = b"BAMLART\0";
 /// `baml.Cleanup` finalizer directly as `cleanup: Option<ClassMethodDef>`
 /// rather than an index into inherent `methods`; `InterfaceDef` carries
 /// `in_class_only: bool`.
-pub const FORMAT_VERSION: u32 = 42;
+/// Version 43: `baml.io.println`, `baml.io.eprintln`, and `baml.fs.write` are
+/// implemented in pure BAML instead of `$rust_io_function`, removing those
+/// variants from the generated `SysOp` enum and shifting later tags.
+pub const FORMAT_VERSION: u32 = 43;
 
 /// Git commit this crate was built from (`BAML_GIT_SHA`, else the checkout's
 /// HEAD), or empty when neither was available.
