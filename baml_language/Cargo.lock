@@ -877,6 +877,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "baml_native_rt"
+version = "0.0.0-beta"
+
+[[package]]
 name = "baml_pack_host"
 version = "0.0.0-beta"
 dependencies = [
@@ -971,6 +975,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "baml_rust_workspace"
+version = "0.0.0-beta"
+dependencies = [
+ "baml_base",
+ "baml_bcu",
+ "baml_native_rt",
+ "baml_type",
+ "indexmap",
+ "insta",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "baml_sdkgen_types"
 version = "0.0.0-beta"
 dependencies = [
@@ -1039,6 +1061,7 @@ dependencies = [
  "baml_linker_types",
  "baml_mir_linker",
  "baml_parser",
+ "baml_rust_workspace",
  "baml_syntax",
  "baml_test_support",
  "baml_type",
