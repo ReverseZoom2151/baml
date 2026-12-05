@@ -280,30 +280,70 @@ implement ShiftRight<bigint> for bigint {
 /// a union, an interface-existential or a type variable). See
 /// `baml.ops.__union_add` for why these drivers exist and what the `unknown`
 /// parameters and result mean.
-//rust:gc
-//rust:async
-rust function __union_bit_and(a: unknown, b: unknown) -> unknown throws never
+//baml:trust_me_bro
+function __union_bit_and(a: unknown, b: unknown) -> unknown throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call union_bit_and(copy _1, copy _2) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// (internal) Runtime double dispatch for `a | b` through `baml.ops.BitOr`.
 /// See `baml.ops.__union_bit_and`.
-//rust:gc
-//rust:async
-rust function __union_bit_or(a: unknown, b: unknown) -> unknown throws never
+//baml:trust_me_bro
+function __union_bit_or(a: unknown, b: unknown) -> unknown throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call union_bit_or(copy _1, copy _2) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// (internal) Runtime double dispatch for `a ^ b` through `baml.ops.BitXor`.
 /// See `baml.ops.__union_bit_and`.
-//rust:gc
-//rust:async
-rust function __union_bit_xor(a: unknown, b: unknown) -> unknown throws never
+//baml:trust_me_bro
+function __union_bit_xor(a: unknown, b: unknown) -> unknown throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call union_bit_xor(copy _1, copy _2) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// (internal) Runtime double dispatch for `a << b` through
 /// `baml.ops.ShiftLeft`. See `baml.ops.__union_bit_and`.
-//rust:gc
-//rust:async
-rust function __union_shl(a: unknown, b: unknown) -> unknown throws never
+//baml:trust_me_bro
+function __union_shl(a: unknown, b: unknown) -> unknown throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call union_shl(copy _1, copy _2) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// (internal) Runtime double dispatch for `a >> b` through
 /// `baml.ops.ShiftRight`. See `baml.ops.__union_bit_and`.
-//rust:gc
-//rust:async
-rust function __union_shr(a: unknown, b: unknown) -> unknown throws never
+//baml:trust_me_bro
+function __union_shr(a: unknown, b: unknown) -> unknown throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call union_shr(copy _1, copy _2) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}

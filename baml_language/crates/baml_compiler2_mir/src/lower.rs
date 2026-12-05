@@ -5237,6 +5237,48 @@ impl<'a, 'db> LoweringContext<'a, 'db> {
             }
         }
 
+        if let Some(tmb_kind) = func_data.trust_me_bro {
+            let mir_text = extract_trust_me_bro_text(&self.body).ok_or_else(|| {
+                MirInternalError {
+                    message: format!(
+                        "`//baml:trust_me_bro` function `{}` body must be a single string or plain backtick literal",
+                        func_data.name
+                    ),
+                    span: Some(baml_base::Span::new(self.file.file_id(self.db), func_span)),
+                }
+            })?;
+            let frame_params = self.enclosing_generic_params();
+            let type_param_names: Vec<String> = baml_type::RuntimeGenericLayout::new(&frame_params)
+                .params()
+                .iter()
+                .map(|param| param.name().to_string())
+                .collect();
+            let preseeded_locals = self.builder.take_locals();
+            let parsed_body =
+                crate::parse::parse_mir_body_text(&mir_text, preseeded_locals, &type_param_names)
+                    .and_then(|body| {
+                        crate::parse::validate_trust_me_bro_kind(&body, tmb_kind)?;
+                        Ok(body)
+                    })
+                    .map_err(|err| MirInternalError {
+                        message: format!(
+                            "invalid `//baml:trust_me_bro` MIR in `{}`: {err}",
+                            func_data.name
+                        ),
+                        span: Some(baml_base::Span::new(self.file.file_id(self.db), func_span)),
+                    })?;
+            let callee = self.builder.callee().clone();
+            let dummy = MirBuilder::new(callee.clone(), 0);
+            let builder = std::mem::replace(&mut self.builder, dummy);
+            let mut mir = builder.build_from_body(
+                self.interner,
+                crate::function_layout(self.db, DeclRef::Source(func_loc)),
+                parsed_body,
+            );
+            optimize::optimize_function(self.interner, &callee, &mut mir, self.opt);
+            return Ok(mir);
+        }
+
         // Entry and exit blocks
         let entry = self.builder.create_block();
         let exit = self.builder.create_block();
@@ -10305,10 +10347,10 @@ impl<'db> LoweringContext<'_, 'db> {
         use baml_compiler2_ast::BuiltinKind;
 
         // ── 1. Check the callee resolves to `reflect.Type.of` ──────────
-        let external_type_of = self.trusted_external_callee(callee).is_some_and(
-            |(external, row)| {
-                row.builtin_kind == Some(BuiltinKind::Vm)
-                    && matches!(
+        let external_type_of =
+            self.trusted_external_callee(callee)
+                .is_some_and(|(external, _row)| {
+                    matches!(
                         external.slot(self.db),
                         baml_compiler2_hir_ty::callable::ExternalCallTarget::Method { class, name }
                             if class.is_lang_root_type(
@@ -10317,8 +10359,7 @@ impl<'db> LoweringContext<'_, 'db> {
                                 "Type",
                             ) && name.as_str() == "of"
                     )
-            },
-        );
+                });
         let func_loc = (!external_type_of)
             .then(|| {
                 if let AstExpr::Path(segments) = &self.body.exprs[callee] {
@@ -10364,10 +10405,15 @@ impl<'db> LoweringContext<'_, 'db> {
         if !external_type_of {
             let func_loc = func_loc?;
             let body = baml_compiler2_hir::body::function_body(self.db, func_loc);
-            if !matches!(
-                body.as_ref(),
-                baml_compiler2_hir::body::FunctionBody::Builtin(BuiltinKind::Vm)
-            ) {
+            let is_trust_me_bro = baml_compiler2_hir::item_data::function_data(self.db, func_loc)
+                .trust_me_bro
+                .is_some();
+            if !is_trust_me_bro
+                && !matches!(
+                    body.as_ref(),
+                    baml_compiler2_hir::body::FunctionBody::Builtin(BuiltinKind::Vm)
+                )
+            {
                 return None;
             }
             if !self.is_lang_method(
@@ -17558,6 +17604,40 @@ pub(crate) fn lower_function_direct<'db>(
                 inline_scopes: Vec::new(),
             })
         }
+    }
+}
+
+fn extract_trust_me_bro_text(body: &AstExprBody) -> Option<String> {
+    let root = body.root_expr?;
+    let baml_compiler2_ast::Expr::Block {
+        stmts,
+        tail_expr: Some(tail),
+        ..
+    } = &body.exprs[root]
+    else {
+        return None;
+    };
+    if !stmts.is_empty() {
+        return None;
+    }
+    match &body.exprs[*tail] {
+        baml_compiler2_ast::Expr::Literal(baml_compiler2_ast::Literal::String(s)) => {
+            Some(s.clone())
+        }
+        baml_compiler2_ast::Expr::Template {
+            tag: baml_compiler2_ast::TemplateTag::Default { .. },
+            segments,
+        } => {
+            let mut out = String::new();
+            for seg in segments {
+                match seg {
+                    baml_compiler2_ast::TemplateSegment::Text(t) => out.push_str(t),
+                    _ => return None,
+                }
+            }
+            Some(out)
+        }
+        _ => None,
     }
 }
 

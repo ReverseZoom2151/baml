@@ -2072,6 +2072,54 @@ fn infer_body_impl<'db>(
             ctx.check_tag_values(arena);
             ctx.backfill_untyped_patterns(arena);
         }
+    } else if let BodyOwnerId::Function(function) = owner
+        && baml_compiler2_hir::item_data::function_data(db, function)
+            .trust_me_bro
+            .is_some()
+    {
+        if let Some(expr_body) = body.expr_body() {
+            let valid = expr_body.root_expr.is_some_and(|root| {
+                matches!(
+                    &expr_body.exprs[root],
+                    Expr::Block {
+                        stmts,
+                        tail_expr: Some(tail),
+                        ..
+                    } if stmts.is_empty()
+                        && match &expr_body.exprs[*tail] {
+                            Expr::Literal(Literal::String(_)) => true,
+                            Expr::Template {
+                                tag: baml_compiler2_ast::TemplateTag::Default { .. },
+                                segments,
+                            } => segments
+                                .iter()
+                                .all(|seg| matches!(seg, baml_compiler2_ast::TemplateSegment::Text(_))),
+                            _ => false,
+                        }
+                )
+            });
+            if !valid {
+                let anchor = expr_body.root_expr.map_or_else(
+                    || {
+                        crate::diagnostics::DiagnosticLocation::Span(
+                            baml_compiler2_hir::item_data::function_source_map(db, function).span,
+                        )
+                    },
+                    crate::diagnostics::DiagnosticLocation::Expr,
+                );
+                ctx.result
+                    .diagnostics
+                    .push(crate::diagnostics::TirDiagnostic {
+                        error: crate::diagnostics::TirTypeError::InvalidTrustMeBroBody {
+                            message: "`//baml:trust_me_bro` function body must be a single string or plain backtick literal containing inline MIR".to_string(),
+                        },
+                        severity: crate::diagnostics::DiagnosticSeverity::Error,
+                        primary: anchor,
+                        related: Vec::new(),
+                    });
+            }
+        }
+        return ctx.finish(None);
     } else if let Some(expr_body) = body.expr_body() {
         ctx.infer_expr_body(expr_body);
     }
@@ -13312,7 +13360,7 @@ impl<'db> InferenceContext<'db> {
                     if !crate::interfaces::map_key_is_hashable(self.db, &self.facts, &key) {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::InvalidMapKeyType { key },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(expr),
                             related: Vec::new(),
                         });
@@ -13371,7 +13419,7 @@ impl<'db> InferenceContext<'db> {
                             context,
                             found: self.materialize_ty(actual),
                         },
-                        severity: DiagnosticSeverity::Error,
+                        severity: crate::diagnostics::DiagnosticSeverity::Error,
                         primary: DiagnosticLocation::Expr(tail),
                         related: Vec::new(),
                     });
@@ -13387,7 +13435,7 @@ impl<'db> InferenceContext<'db> {
                             expected: self.materialize_ty(expected),
                             got: self.materialize_ty(actual),
                         },
-                        severity: DiagnosticSeverity::Error,
+                        severity: crate::diagnostics::DiagnosticSeverity::Error,
                         primary: DiagnosticLocation::Expr(expr),
                         related: Vec::new(),
                     });
@@ -13553,7 +13601,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::AnnotWf { type_ref, error } => {
                         diags.push(TirDiagnostic {
                             error,
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::BodyTypeRef(type_ref),
                             related: Vec::new(),
                         });
@@ -13593,7 +13641,7 @@ impl<'db> InferenceContext<'db> {
                         };
                         diags.push(TirDiagnostic {
                             error,
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(at),
                             related,
                         });
@@ -13988,7 +14036,7 @@ impl<'db> InferenceContext<'db> {
                         };
                         diags.push(TirDiagnostic {
                             error,
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(expr),
                             related: Vec::new(),
                         });
@@ -14062,7 +14110,7 @@ impl<'db> InferenceContext<'db> {
                                 field_name,
                                 suggestions,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14103,7 +14151,7 @@ impl<'db> InferenceContext<'db> {
                                     method_name: member,
                                     self_ty: self.materialize_ty(&slot),
                                 },
-                                severity: DiagnosticSeverity::Error,
+                                severity: crate::diagnostics::DiagnosticSeverity::Error,
                                 primary: DiagnosticLocation::Expr(expr),
                                 related: Vec::new(),
                             });
@@ -14148,7 +14196,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::ScrutineeTypeMustBeKnown { expr, full_type } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::TypeMustBeKnown { full_type },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(expr),
                             related: Vec::new(),
                         });
@@ -14159,7 +14207,7 @@ impl<'db> InferenceContext<'db> {
                             error: TirTypeError::ListPatternNeverMatches {
                                 scrutinee: self.plain_finalized(&scrutinee),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14168,7 +14216,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::UninferredPatternTypeParam { pat, name } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::CannotInferTypeParameter { name },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14177,7 +14225,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::UninferredPatternAssociatedType { pat, name } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::CannotInferAssociatedType { name },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14202,7 +14250,7 @@ impl<'db> InferenceContext<'db> {
                                 inferred,
                                 needs_declaration,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(at),
                             related: Vec::new(),
                         });
@@ -14211,7 +14259,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::ReturnOutsideFunctionBody { at, context } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::ReturnOutsideFunctionBody { context },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: at,
                             related: Vec::new(),
                         });
@@ -14220,7 +14268,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::AssignmentToGlobal { target, name } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::AssignmentToGlobal { name },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(target),
                             related: Vec::new(),
                         });
@@ -14229,7 +14277,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::BoundedLetTypeRequiresElse { stmt, name } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::BoundedLetTypeRequiresElse { name },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Stmt(stmt),
                             related: Vec::new(),
                         });
@@ -14238,7 +14286,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::DeferEscape { at, keyword } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::DeferControlFlowEscape { keyword },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: at,
                             related: Vec::new(),
                         });
@@ -14251,7 +14299,7 @@ impl<'db> InferenceContext<'db> {
                     } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::LoopControlOutsideLoop { keyword, barrier },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Stmt(stmt),
                             related: Vec::new(),
                         });
@@ -14264,7 +14312,7 @@ impl<'db> InferenceContext<'db> {
                     } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::LoopControlInLoopHeader { keyword, slot },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Stmt(stmt),
                             related: Vec::new(),
                         });
@@ -14340,7 +14388,7 @@ impl<'db> InferenceContext<'db> {
                                 expected: context.to_plain(),
                                 admits_unit,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary,
                             related: Vec::new(),
                         });
@@ -14353,7 +14401,7 @@ impl<'db> InferenceContext<'db> {
                     } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::UnresolvedPropertyShorthand { name, suggestions },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(expr),
                             related: Vec::new(),
                         });
@@ -14379,7 +14427,7 @@ impl<'db> InferenceContext<'db> {
                                 lhs: self.plain_finalized(&lhs),
                                 rhs: self.plain_finalized(&rhs),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(at),
                             related: Vec::new(),
                         });
@@ -14391,7 +14439,7 @@ impl<'db> InferenceContext<'db> {
                                 op,
                                 ty: self.plain_finalized(&ty),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(at),
                             related: Vec::new(),
                         });
@@ -14422,7 +14470,7 @@ impl<'db> InferenceContext<'db> {
                         };
                         diags.push(TirDiagnostic {
                             error,
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::ObjectFieldName(object, value),
                             related: Vec::new(),
                         });
@@ -14438,7 +14486,7 @@ impl<'db> InferenceContext<'db> {
                                 class_name,
                                 field_names,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(object),
                             related: Vec::new(),
                         });
@@ -14473,7 +14521,7 @@ impl<'db> InferenceContext<'db> {
                                     declared: declared.to_plain(),
                                     concrete_throws: None,
                                 },
-                                severity: DiagnosticSeverity::Error,
+                                severity: crate::diagnostics::DiagnosticSeverity::Error,
                                 primary: DiagnosticLocation::Expr(at),
                                 related: Vec::new(),
                             });
@@ -14498,7 +14546,7 @@ impl<'db> InferenceContext<'db> {
                                 declared: declared.to_plain(),
                                 extra: extra_union,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Expr(at),
                             related: Vec::new(),
                         });
@@ -14514,7 +14562,7 @@ impl<'db> InferenceContext<'db> {
                                 expected: self.plain_finalized(&expected),
                                 got: self.plain_finalized(&found),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14530,7 +14578,7 @@ impl<'db> InferenceContext<'db> {
                                 scrutinee: self.plain_finalized(&scrutinee),
                                 tested: self.plain_finalized(&tested),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14544,7 +14592,7 @@ impl<'db> InferenceContext<'db> {
                         diags.push(TirDiagnostic {
                             error: crate::diagnostics::removed_reflect_spelling(&name)
                                 .unwrap_or(TirTypeError::UnresolvedType { name, suggestions }),
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14553,7 +14601,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::RestNotBinding { pat } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::RestSubPatternNotBinding,
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14571,7 +14619,7 @@ impl<'db> InferenceContext<'db> {
                                 first_type: self.plain_finalized(&first),
                                 other_type: self.plain_finalized(&other),
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14582,7 +14630,7 @@ impl<'db> InferenceContext<'db> {
                             error: TirTypeError::GenericClassDestructureRequiresTypeArgs {
                                 class_name,
                             },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });
@@ -14591,7 +14639,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::BodyAnnot { type_ref, kind } => {
                         diags.push(TirDiagnostic {
                             error: crate::lower::lowering_diag_error(&kind),
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::BodyTypeRef(type_ref),
                             related: Vec::new(),
                         });
@@ -14600,7 +14648,7 @@ impl<'db> InferenceContext<'db> {
                     PendingDiag::RefutableLet { pat, context } => {
                         diags.push(TirDiagnostic {
                             error: TirTypeError::RefutablePatternInLet { context },
-                            severity: DiagnosticSeverity::Error,
+                            severity: crate::diagnostics::DiagnosticSeverity::Error,
                             primary: DiagnosticLocation::Pat(pat),
                             related: Vec::new(),
                         });

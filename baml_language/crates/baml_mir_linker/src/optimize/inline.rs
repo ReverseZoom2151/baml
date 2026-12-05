@@ -106,13 +106,19 @@ pub(crate) fn inline_funcs(
         .map(|(_, lf)| {
             let mir = &lf.body;
             FuncInlineMeta {
-                is_io_builtin: matches!(
-                    mir.kind,
+                is_io_builtin: match &mir.kind {
                     MirFunctionKind::Builtin {
                         kind: BuiltinKind::Io,
                         ..
-                    }
-                ),
+                    } => true,
+                    MirFunctionKind::Bytecode(body) => body.blocks.iter().any(|bb| {
+                        matches!(
+                            bb.terminator,
+                            Some(Terminator::HeapCall { op, .. }) if op.may_suspend()
+                        )
+                    }),
+                    MirFunctionKind::Builtin { .. } => false,
+                },
                 is_traced: is_traced(mir),
             }
         })
@@ -882,6 +888,9 @@ fn body_cost(
             Terminator::Spawn { .. } | Terminator::Await { .. } | Terminator::Rethrow { .. } => {
                 return None;
             }
+            Terminator::HeapCall { op, .. } if op.may_suspend() => {
+                return None;
+            }
             t if calls_io_function(meta, t) => return None,
             Terminator::Call {
                 has_trace: true, ..
@@ -1199,7 +1208,8 @@ fn splice(
                 if let Terminator::Call { unwind: edge, .. }
                 | Terminator::CallValue { unwind: edge, .. }
                 | Terminator::VirtualCall { unwind: edge, .. }
-                | Terminator::Await { unwind: edge, .. } = term
+                | Terminator::Await { unwind: edge, .. }
+                | Terminator::HeapCall { unwind: edge, .. } = term
                 {
                     *edge = unwind;
                 }

@@ -303,6 +303,21 @@ impl Remapper<'_, '_, '_> {
                 value: self.remap_operand(value),
                 context: self.remap_operand(context),
             },
+            bcu_mir::Terminator::HeapCall {
+                op,
+                type_args,
+                args,
+                destination,
+                target,
+                unwind,
+            } => bcu_mir::Terminator::HeapCall {
+                op: *op,
+                type_args: type_args.iter().map(|a| self.remap_operand(a)).collect(),
+                args: args.iter().map(|a| self.remap_operand(a)).collect(),
+                destination: destination.clone(),
+                target: *target,
+                unwind: *unwind,
+            },
         }
     }
 
@@ -462,6 +477,15 @@ impl Remapper<'_, '_, '_> {
                     .map(|ty| Box::new(self.remap_runtime_ty(ty))),
             },
             bcu_mir::Rvalue::CurrentPackage => bcu_mir::Rvalue::CurrentPackage,
+            bcu_mir::Rvalue::Heap {
+                op,
+                type_args,
+                args,
+            } => bcu_mir::Rvalue::Heap {
+                op: *op,
+                type_args: type_args.iter().map(|a| self.remap_operand(a)).collect(),
+                args: args.iter().map(|a| self.remap_operand(a)).collect(),
+            },
         }
     }
 
@@ -884,6 +908,16 @@ impl DeltaInPlaceRemapper<'_, '_> {
                 self.remap_operand(value);
                 self.remap_operand(context);
             }
+            bcu_mir::Terminator::HeapCall {
+                type_args, args, ..
+            } => {
+                for ta in type_args {
+                    self.remap_operand(ta);
+                }
+                for arg in args {
+                    self.remap_operand(arg);
+                }
+            }
         }
     }
 
@@ -910,6 +944,16 @@ impl DeltaInPlaceRemapper<'_, '_> {
             bcu_mir::Rvalue::ConcatStrings(parts) => {
                 for p in parts {
                     self.remap_operand(p);
+                }
+            }
+            bcu_mir::Rvalue::Heap {
+                type_args, args, ..
+            } => {
+                for ta in type_args {
+                    self.remap_operand(ta);
+                }
+                for arg in args {
+                    self.remap_operand(arg);
                 }
             }
             bcu_mir::Rvalue::Array(elem_ty, elems) => {

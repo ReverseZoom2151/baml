@@ -2087,6 +2087,12 @@ fn for_each_statement_operand<'o>(statement: &'o StatementKind, f: &mut impl FnM
                     f(value);
                 }
             }
+            Rvalue::Heap {
+                type_args, args, ..
+            } => {
+                type_args.iter().for_each(&mut *f);
+                args.iter().for_each(f);
+            }
             Rvalue::TraceHookSettings { .. }
             | Rvalue::Uint8Array(_)
             | Rvalue::Discriminant(_)
@@ -2129,6 +2135,12 @@ fn for_each_terminator_operand<'o>(terminator: &'o Terminator, f: &mut impl FnMu
         Terminator::Rethrow { value, context } => {
             f(value);
             f(context);
+        }
+        Terminator::HeapCall {
+            type_args, args, ..
+        } => {
+            type_args.iter().for_each(&mut *f);
+            args.iter().for_each(f);
         }
         Terminator::VirtualCall { .. }
         | Terminator::Goto { .. }

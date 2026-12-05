@@ -1354,6 +1354,9 @@ fn body_cost<'db>(
             Terminator::Spawn { .. } | Terminator::Await { .. } | Terminator::Rethrow { .. } => {
                 return None;
             }
+            Terminator::HeapCall { op, .. } if op.may_suspend() => {
+                return None;
+            }
             terminator if super::calls_io_function(lookup, terminator) => return None,
             Terminator::Call {
                 has_trace: true, ..
@@ -1802,7 +1805,8 @@ fn splice<'db>(
                 if let Terminator::Call { unwind: edge, .. }
                 | Terminator::CallValue { unwind: edge, .. }
                 | Terminator::VirtualCall { unwind: edge, .. }
-                | Terminator::Await { unwind: edge, .. } = terminator
+                | Terminator::Await { unwind: edge, .. }
+                | Terminator::HeapCall { unwind: edge, .. } = terminator
                 {
                     *edge = unwind;
                 }
@@ -2034,6 +2038,7 @@ pub(super) fn terminator_defines(terminator: &Terminator, local: Local) -> bool 
         | Terminator::CallValue { destination, .. }
         | Terminator::VirtualCall { destination, .. }
         | Terminator::Await { destination, .. }
+        | Terminator::HeapCall { destination, .. }
         | Terminator::Spawn {
             future: destination,
             ..

@@ -695,7 +695,8 @@ fn terminator_destination(terminator: &Terminator) -> Option<&Place> {
         Terminator::Call { destination, .. }
         | Terminator::CallValue { destination, .. }
         | Terminator::VirtualCall { destination, .. }
-        | Terminator::Await { destination, .. } => Some(destination),
+        | Terminator::Await { destination, .. }
+        | Terminator::HeapCall { destination, .. } => Some(destination),
         Terminator::Spawn { future, .. } => Some(future),
         Terminator::Goto { .. }
         | Terminator::Branch { .. }
@@ -761,6 +762,16 @@ fn visit_rvalue(value: &mut Rvalue, f: &mut impl FnMut(&mut Place, Access)) {
             for (key, value) in entries {
                 visit_operand(key, f);
                 visit_operand(value, f);
+            }
+        }
+        Rvalue::Heap {
+            type_args, args, ..
+        } => {
+            for ta in type_args {
+                visit_operand(ta, f);
+            }
+            for arg in args {
+                visit_operand(arg, f);
             }
         }
         Rvalue::Discriminant(place)
@@ -862,6 +873,20 @@ fn visit_terminator(terminator: &mut Terminator, f: &mut impl FnMut(&mut Place, 
         Terminator::Rethrow { value, context } => {
             visit_operand(value, f);
             visit_operand(context, f);
+        }
+        Terminator::HeapCall {
+            type_args,
+            args,
+            destination,
+            ..
+        } => {
+            for ta in type_args {
+                visit_operand(ta, f);
+            }
+            for arg in args {
+                visit_operand(arg, f);
+            }
+            f(destination, Access::Write);
         }
     }
 }

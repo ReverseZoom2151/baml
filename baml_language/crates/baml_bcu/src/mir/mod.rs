@@ -5,11 +5,18 @@
 //! ([`TypeDefId`], [`GlobalId`], [`FuncId`]) and every `baml_base::Span`
 //! replaced by [`BcuSpan`].
 
+pub mod heap_op;
+pub mod legacy_vm_bridge;
+
 use std::fmt;
 
 use baml_base::Name;
 pub use baml_type::{BuiltinKind, CallLayout, ClassCrossing, StructuralInterface};
 use borsh::{BorshDeserialize, BorshSerialize};
+pub use heap_op::{
+    AllocHeapOp, CallHeapOp, FallibleHeapOp, HeapEscapeEffect, HeapEscapeReturn,
+    InPlaceMutAllocHeapOp, InPlaceMutHeapOp, InlineHeapOp, PureHeapOp, SuspendHeapOp,
+};
 
 use crate::ids::{BcuSpan, FuncId, GlobalId, TypeDefId};
 
@@ -781,6 +788,16 @@ pub enum Terminator {
 
     /// Re-throw a caught error value with the context it was caught with.
     Rethrow { value: Operand, context: Operand },
+
+    /// Direct heap/runtime operation that may throw or suspend.
+    HeapCall {
+        op: CallHeapOp,
+        type_args: Vec<Operand>,
+        args: Vec<Operand>,
+        destination: Place,
+        target: BlockId,
+        unwind: Option<BlockId>,
+    },
 }
 
 impl Terminator {
@@ -813,7 +830,8 @@ impl Terminator {
             Terminator::Call { target, unwind, .. }
             | Terminator::CallValue { target, unwind, .. }
             | Terminator::VirtualCall { target, unwind, .. }
-            | Terminator::Await { target, unwind, .. } => {
+            | Terminator::Await { target, unwind, .. }
+            | Terminator::HeapCall { target, unwind, .. } => {
                 let mut succs = vec![*target];
                 if let Some(u) = unwind {
                     succs.push(*u);
@@ -1090,6 +1108,13 @@ pub enum Rvalue {
 
     /// Reify the package lexically enclosing this call site.
     CurrentPackage,
+
+    /// Direct non-unwinding heap/runtime operation.
+    Heap {
+        op: InlineHeapOp,
+        type_args: Vec<Operand>,
+        args: Vec<Operand>,
+    },
 }
 
 impl Rvalue {
@@ -1196,6 +1221,13 @@ impl Rvalue {
             Self::MakeVirtualBoundMethod { .. }
             | Self::MakeVirtualFunction { .. }
             | Self::MakeGenericFunctionFromValue { .. } => false,
+            Self::Heap {
+                op,
+                type_args,
+                args,
+            } => {
+                !op.has_side_effects() && type_args.iter().all(operand) && args.iter().all(operand)
+            }
         }
     }
 }

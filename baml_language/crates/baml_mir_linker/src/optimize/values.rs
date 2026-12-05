@@ -464,6 +464,10 @@ pub(super) fn materialize_operand_prefixes(body: &mut MirFunctionBody) {
             | Terminator::Await {
                 destination: Place::Local(local),
                 ..
+            }
+            | Terminator::HeapCall {
+                destination: Place::Local(local),
+                ..
             },
         ) = &block.terminator
             && defs[local.0] == 1

@@ -536,7 +536,8 @@ fn rewrite_block_ids_in_terminator(term: &mut Terminator, map: &[Option<BlockId>
         Terminator::Call { target, unwind, .. }
         | Terminator::CallValue { target, unwind, .. }
         | Terminator::VirtualCall { target, unwind, .. }
-        | Terminator::Await { target, unwind, .. } => {
+        | Terminator::Await { target, unwind, .. }
+        | Terminator::HeapCall { target, unwind, .. } => {
             remap(target);
             if let Some(u) = unwind {
                 remap(u);
@@ -603,7 +604,8 @@ fn rewrite_block_ids_in_terminator_with_map(
         Terminator::Call { target, unwind, .. }
         | Terminator::CallValue { target, unwind, .. }
         | Terminator::VirtualCall { target, unwind, .. }
-        | Terminator::Await { target, unwind, .. } => {
+        | Terminator::Await { target, unwind, .. }
+        | Terminator::HeapCall { target, unwind, .. } => {
             remap(target);
             if let Some(u) = unwind {
                 remap(u);
@@ -769,6 +771,16 @@ fn collect_place_bound_locals(body: &MirFunctionBody) -> HashSet<Local> {
                     scan_operand(arg, set);
                 }
             }
+            crate::Rvalue::Heap {
+                type_args, args, ..
+            } => {
+                for ta in type_args {
+                    scan_operand(ta, set);
+                }
+                for arg in args {
+                    scan_operand(arg, set);
+                }
+            }
             crate::Rvalue::MakeBoundMethod { receiver, .. }
             | crate::Rvalue::MakeVirtualBoundMethod { receiver, .. }
             | crate::Rvalue::VirtualFieldAccess { receiver, .. } => {
@@ -849,6 +861,20 @@ fn collect_place_bound_locals(body: &MirFunctionBody) -> HashSet<Local> {
 
                     scan_place(destination, &mut set);
                 }
+                Terminator::HeapCall {
+                    type_args,
+                    args,
+                    destination,
+                    ..
+                } => {
+                    for ta in type_args {
+                        scan_operand(ta, &mut set);
+                    }
+                    for a in args {
+                        scan_operand(a, &mut set);
+                    }
+                    scan_place(destination, &mut set);
+                }
                 Terminator::Spawn { plan, future, .. } => {
                     scan_operand(plan, &mut set);
                     scan_place(future, &mut set);
@@ -922,7 +948,8 @@ fn count_local_defs(body: &MirFunctionBody) -> Vec<usize> {
                 Terminator::Call { destination, .. }
                 | Terminator::CallValue { destination, .. }
                 | Terminator::VirtualCall { destination, .. }
-                | Terminator::Await { destination, .. },
+                | Terminator::Await { destination, .. }
+                | Terminator::HeapCall { destination, .. },
             ) => destination.base_local(),
             Some(Terminator::Spawn { future, .. }) => future.base_local(),
             _ => None,
@@ -1044,6 +1071,16 @@ fn count_in_rvalue(rv: &crate::Rvalue, uses: &mut [usize]) {
                 count_in_operand(arg, uses);
             }
         }
+        crate::Rvalue::Heap {
+            type_args, args, ..
+        } => {
+            for ta in type_args {
+                count_in_operand(ta, uses);
+            }
+            for arg in args {
+                count_in_operand(arg, uses);
+            }
+        }
         crate::Rvalue::MakeBoundMethod { receiver, .. }
         | crate::Rvalue::MakeVirtualBoundMethod { receiver, .. }
         | crate::Rvalue::VirtualFieldAccess { receiver, .. } => {
@@ -1135,6 +1172,20 @@ fn count_in_terminator(term: &Terminator, uses: &mut [usize]) {
                 count_in_operand(arg, uses);
             }
 
+            count_dest_place(destination, uses);
+        }
+        Terminator::HeapCall {
+            type_args,
+            args,
+            destination,
+            ..
+        } => {
+            for ta in type_args {
+                count_in_operand(ta, uses);
+            }
+            for arg in args {
+                count_in_operand(arg, uses);
+            }
             count_dest_place(destination, uses);
         }
         Terminator::Spawn { plan, future, .. } => {
@@ -1450,6 +1501,16 @@ fn apply_subst_to_rvalue(rv: &mut crate::Rvalue, subst: &HashMap<Local, Operand>
                 apply_subst_to_operand(arg, subst);
             }
         }
+        crate::Rvalue::Heap {
+            type_args, args, ..
+        } => {
+            for ta in type_args {
+                apply_subst_to_operand(ta, subst);
+            }
+            for arg in args {
+                apply_subst_to_operand(arg, subst);
+            }
+        }
         crate::Rvalue::MakeBoundMethod { receiver, .. }
         | crate::Rvalue::MakeVirtualBoundMethod { receiver, .. }
         | crate::Rvalue::VirtualFieldAccess { receiver, .. } => {
@@ -1507,6 +1568,16 @@ fn apply_subst_to_terminator(term: &mut Terminator, subst: &HashMap<Local, Opera
         }
         Terminator::VirtualCall { args, .. } => {
             // No callee operand — only the value args are substituted.
+            for arg in args {
+                apply_subst_to_operand(arg, subst);
+            }
+        }
+        Terminator::HeapCall {
+            type_args, args, ..
+        } => {
+            for ta in type_args {
+                apply_subst_to_operand(ta, subst);
+            }
             for arg in args {
                 apply_subst_to_operand(arg, subst);
             }
@@ -1583,6 +1654,7 @@ fn eliminate_dead_locals(body: &mut MirFunctionBody, arity: usize) {
                 | Terminator::CallValue { destination, .. } => destination.base_local(),
                 Terminator::VirtualCall { destination, .. } => destination.base_local(),
                 Terminator::Await { destination, .. } => destination.base_local(),
+                Terminator::HeapCall { destination, .. } => destination.base_local(),
                 Terminator::Spawn { future, .. } => future.base_local(),
                 Terminator::NarrowBind { destination, .. } => Some(*destination),
                 _ => None,
@@ -1734,6 +1806,16 @@ fn remap_rvalue(rv: &mut crate::Rvalue, map: &[Option<Local>]) {
                 remap_operand(arg, map);
             }
         }
+        crate::Rvalue::Heap {
+            type_args, args, ..
+        } => {
+            for ta in type_args {
+                remap_operand(ta, map);
+            }
+            for arg in args {
+                remap_operand(arg, map);
+            }
+        }
         crate::Rvalue::MakeBoundMethod { receiver, .. }
         | crate::Rvalue::MakeVirtualBoundMethod { receiver, .. }
         | crate::Rvalue::VirtualFieldAccess { receiver, .. } => {
@@ -1816,6 +1898,20 @@ fn rewrite_locals_in_terminator(term: &mut Terminator, map: &[Option<Local>]) {
 
             remap_place(destination, map);
         }
+        Terminator::HeapCall {
+            type_args,
+            args,
+            destination,
+            ..
+        } => {
+            for ta in type_args {
+                remap_operand(ta, map);
+            }
+            for arg in args {
+                remap_operand(arg, map);
+            }
+            remap_place(destination, map);
+        }
         Terminator::Spawn { plan, future, .. } => {
             remap_operand(plan, map);
             remap_place(future, map);
@@ -1893,6 +1989,16 @@ pub(crate) fn for_each_place_in_statement(
                         operand(value, f);
                     }
                 }
+                crate::Rvalue::Heap {
+                    type_args, args, ..
+                } => {
+                    for ta in type_args {
+                        operand(ta, f);
+                    }
+                    for arg in args {
+                        operand(arg, f);
+                    }
+                }
                 crate::Rvalue::Discriminant(place)
                 | crate::Rvalue::TypeTag(place)
                 | crate::Rvalue::Len(place)
@@ -1957,6 +2063,20 @@ pub(crate) fn for_each_place_in_terminator(term: &mut Terminator, f: &mut impl F
         Terminator::VirtualCall {
             args, destination, ..
         } => {
+            for arg in args {
+                operand(arg, f);
+            }
+            f(destination);
+        }
+        Terminator::HeapCall {
+            type_args,
+            args,
+            destination,
+            ..
+        } => {
+            for ta in type_args {
+                operand(ta, f);
+            }
             for arg in args {
                 operand(arg, f);
             }
@@ -2146,6 +2266,16 @@ fn verify_mir<'db>(
                                 check_operand(arg, &blk);
                             }
                         }
+                        crate::Rvalue::Heap {
+                            type_args, args, ..
+                        } => {
+                            for ta in type_args {
+                                check_operand(ta, &blk);
+                            }
+                            for arg in args {
+                                check_operand(arg, &blk);
+                            }
+                        }
                         crate::Rvalue::MakeBoundMethod { receiver, .. }
                         | crate::Rvalue::MakeVirtualBoundMethod { receiver, .. }
                         | crate::Rvalue::VirtualFieldAccess { receiver, .. } => {
@@ -2226,6 +2356,20 @@ fn verify_mir<'db>(
                         check_operand(a, &blk);
                     }
 
+                    check_place(destination, &blk);
+                }
+                Terminator::HeapCall {
+                    type_args,
+                    args,
+                    destination,
+                    ..
+                } => {
+                    for ta in type_args {
+                        check_operand(ta, &blk);
+                    }
+                    for a in args {
+                        check_operand(a, &blk);
+                    }
                     check_place(destination, &blk);
                 }
                 Terminator::Spawn { plan, future, .. } => {
@@ -2905,6 +3049,12 @@ fn verify_definite_assignment<'db>(
                 target,
                 unwind,
                 ..
+            }
+            | Terminator::HeapCall {
+                destination,
+                target,
+                unwind,
+                ..
             } => std::iter::once((*target, local_of(destination)))
                 .chain(unwind.map(|block| (block, None)))
                 .collect(),
@@ -3182,6 +3332,20 @@ fn verify_definite_assignment<'db>(
             Some(Terminator::VirtualCall {
                 args, destination, ..
             }) => {
+                for arg in args {
+                    read_operand(&state, arg);
+                }
+                write_place(&state, destination);
+            }
+            Some(Terminator::HeapCall {
+                type_args,
+                args,
+                destination,
+                ..
+            }) => {
+                for ta in type_args {
+                    read_operand(&state, ta);
+                }
                 for arg in args {
                     read_operand(&state, arg);
                 }

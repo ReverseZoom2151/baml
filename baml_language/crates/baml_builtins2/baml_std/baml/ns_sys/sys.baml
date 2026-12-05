@@ -343,14 +343,32 @@ function sleep(delay: root.time.Duration) -> null throws never {
 }
 
 /// (internal)
-//rust:async
-rust function _sleep(delay_nanos: bigint) -> null throws never
+//baml:trust_me_bro(suspend)
+function _sleep(delay_nanos: bigint) -> null throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call sys_sleep(copy _1) -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// Forces a full garbage collection and runs queued `cleanup()` finalizers before returning.
 /// Intended for deterministic tests and runtime diagnostics; production code should normally
 /// let the runtime schedule collections automatically.
-//rust:async
-rust function collect_garbage() -> null throws never
+//baml:trust_me_bro(suspend)
+function collect_garbage() -> null throws never {
+    `
+        bb0: {
+            _0 = do_not_use_heap_call sys_collect_garbage() -> [bb1];
+        }
+        bb1: {
+            return;
+        }
+    `
+}
 
 /// Panics with `message`.
 ///
@@ -371,8 +389,15 @@ function exit(code: int) -> never throws never {
 }
 
 /// Returns the command-line arguments passed to the BAML program, as an array of strings.
-//rust:gc
-rust function argv() -> string[] throws never
+//baml:trust_me_bro
+function argv() -> string[] throws never {
+    `
+        bb0: {
+            _0 = heap.sys_argv();
+            return;
+        }
+    `
+}
 
 /// Returns the process ID of the current process.
 ///

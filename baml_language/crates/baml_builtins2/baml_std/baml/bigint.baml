@@ -138,7 +138,17 @@ class Bigint {
     /// (9223372036854775808n).to_int()         // throws — one past int.max_value()
     /// (10n).pow(30n).to_int()                 // throws
     /// ```
-    rust function to_int(self) -> int throws root.errors.InvalidArgument
+    //baml:trust_me_bro
+    function to_int(self) -> int throws root.errors.InvalidArgument {
+        `
+            bb0: {
+                _0 = do_not_use_heap_call bigint_to_int(copy _1) -> [bb1];
+            }
+            bb1: {
+                return;
+            }
+        `
+    }
 
     // ─── Parsing ──────────────────────────────────────────────────────────────
 
